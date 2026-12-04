@@ -57,6 +57,8 @@ export type FreezeSegment = 'saglayici' | 'saglayici_gelen' | 'saglayici_giden' 
 export const LOSS_PCT = 3;
 /** Ping bu değerin altındaysa "normal" */
 const RTT_NORMAL_MS = 150;
+/** Süren CPU baskısı (PSI "some", 10 sn ortalaması) bu yüzdeyi geçerse sunucu kaynağı sayılır */
+const PSI_PRESSURE_PCT = 50;
 /** Yayın kare hızı bunun altındaysa kodlayıcı düşük (30 fps hedefinin %80'i) */
 export const LOW_FPS = 24;
 /** Kullanıcı başına saklanan özet penceresi (şerit grafiği ve eşzamanlılık için) */
@@ -172,7 +174,18 @@ export function serverResourceProblems(s: ServerSummary | null): { material: str
     `UDP tampon hatası (alma ${s.udpRcvbufErr}, gönderme ${s.udpSndbufErr}): net.core.rmem/wmem_max düşük olabilir`,
   );
   judge(s.softnetDrops ?? 0, rx, `Çekirdek ağ kuyruğunda ${s.softnetDrops} paket düştü (softnet)`);
-  if ((s.psiMax ?? 0) >= 50) out.material.push(`CPU baskısı %${num(s.psiMax)} (sunucu işlemci yetiştiremedi)`);
+  // CPU baskısı yalnız sürüyorsa (10 sn ortalaması) neden sayılır: tek saniyelik sıçrama (dockerd'in birkaç dakikada
+  // bir yaptığı iş, kanal boşken de olur) uzun pencerelerin çoğunda görülür ve asıl nedeni örterdi
+  const sustained = s.psiSustained ?? null;
+  if (sustained !== null && sustained >= PSI_PRESSURE_PCT) {
+    out.material.push(`CPU baskısı sürdü: 10 sn ortalaması %${num(sustained)}, en yüksek %${num(s.psiMax)} (sunucu işlemci yetiştiremedi)`);
+  } else if ((s.psiMax ?? 0) >= PSI_PRESSURE_PCT) {
+    out.minor.push(
+      sustained === null
+        ? `CPU baskısı en çok %${num(s.psiMax)}, sürüp sürmediği bilinmiyor (önemsiz sayıldı)`
+        : `CPU baskısı kısa sıçrama: en yüksek %${num(s.psiMax)}, 10 sn ortalaması en çok %${num(sustained)} (önemsiz)`,
+    );
+  }
   if (s.livekitCpuMax !== null && s.livekitCpuMax / Math.max(1, s.cores) >= 0.85) {
     out.material.push(`LiveKit işlemcisi dolu (${num(s.livekitCpuMax * 100)}% / ${s.cores} çekirdek)`);
     out.sfu = true;

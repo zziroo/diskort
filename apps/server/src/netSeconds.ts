@@ -254,6 +254,11 @@ export interface ServerSummary {
   conntrack: { max: number; limit: number | null; usedPct: number | null } | null;
   /** CPU baskısı en yüksek (%); okunamadıysa null */
   psiMax: number | null;
+  /**
+   * CPU baskısının en yüksek 10 saniyelik ortalaması (%): tek saniyelik sıçramayı (ör. dockerd'in birkaç dakikada
+   * bir yaptığı iş) süren baskıdan ayırır. Pencerede yeterli satır yoksa null; eski kayıtlarda alan yoktur.
+   */
+  psiSustained?: number | null;
   /** LiveKit CPU'su en yüksek (çekirdek oranı) ve makinedeki çekirdek sayısı */
   livekitCpuMax: number | null;
   cores: number;
@@ -276,6 +281,39 @@ const median = (v: number[]): number | null => {
   return s[Math.floor(s.length / 2)]!;
 };
 const nums = (v: (number | null | undefined)[]): number[] => v.filter((n): n is number => n !== null && n !== undefined);
+/** Süren CPU baskısı penceresi ve pencerenin en az kapsaması gereken süre */
+export const PSI_SUSTAIN_MS = 10_000;
+const PSI_SUSTAIN_MIN_COVER_MS = 5_000;
+
+/**
+ * En yüksek PSI_SUSTAIN_MS'lik CPU baskısı ortalaması (satırlar zamana göre sıralı). Her satırın psi'si kendi
+ * aralığının (önceki satırdan bu yana) ortalamasıdır; ortalama bu sürelerle ağırlıklanır, böylece işlemci boğulup
+ * ölçüm seyrekleştiğinde de baskı görünür. Pencere en az PSI_SUSTAIN_MIN_COVER_MS kapsamıyorsa null.
+ */
+export function psiSustainedOf(rows: SecondRow[]): number | null {
+  const v: { t: number; psi: number; dt: number }[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!;
+    if (r.psi === null || r.psi === undefined) continue;
+    const dt = i === 0 ? 1_000 : r.t - rows[i - 1]!.t;
+    if (dt > 0) v.push({ t: r.t, psi: r.psi, dt });
+  }
+  let best: number | null = null;
+  let start = 0;
+  let weighted = 0;
+  let cover = 0;
+  for (let i = 0; i < v.length; i++) {
+    weighted += v[i]!.psi * v[i]!.dt;
+    cover += v[i]!.dt;
+    while (v[i]!.t - v[start]!.t >= PSI_SUSTAIN_MS) {
+      weighted -= v[start]!.psi * v[start]!.dt;
+      cover -= v[start++]!.dt;
+    }
+    if (cover >= PSI_SUSTAIN_MIN_COVER_MS && (best === null || weighted / cover > best)) best = weighted / cover;
+  }
+  return best === null ? null : round(best, 1);
+}
+
 const maxOf = (v: (number | null | undefined)[]): number | null => {
   const x = nums(v);
   return x.length === 0 ? null : Math.max(...x);
@@ -404,6 +442,7 @@ export function summarizeRows(
     conntrack:
       ctMax === null ? null : { max: ctMax, limit: ctLimit, usedPct: ctLimit ? round((ctMax / ctLimit) * 100, 1) : null },
     psiMax: maxOf(rows.map((r) => r.psi)),
+    psiSustained: psiSustainedOf(rows),
     livekitCpuMax: maxOf(rows.map((r) => r.lk)),
     cores,
     probes: out,

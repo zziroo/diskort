@@ -13,7 +13,7 @@ import {
 } from '../src/freezeDiagnosis.js';
 import type { LkRow } from '../src/infraStats.js';
 import type { Outage } from '../src/netOutages.js';
-import { SecondSampler, summarizeRows, type ProcFiles, type SecondRow } from '../src/netSeconds.js';
+import { SecondSampler, psiSustainedOf, summarizeRows, type ProcFiles, type SecondRow } from '../src/netSeconds.js';
 import type { TelemetryEntry } from '../src/telemetry.js';
 
 // Bağlantı teşhisi: sınıflandırıcı ve olay toplayıcı. Fikstürler gerçek olaylardan:
@@ -379,6 +379,45 @@ describe('sınıflandırıcı: sunucu, yayıncı, tek kullanıcı', () => {
     expect(diagnose(buildUsers(incidentEntries()), ct).cause).toBe('sunucu_kaynak');
     // Tam kesinti varken sunucu kaynağı değil sağlayıcı (kesinti sunucunun dışında)
     expect(diagnose(buildUsers(incidentEntries()), summary(healthyRows(60, { psi: 70 }), [outage('tam', 20, 2_000)])).cause).toBe('saglayici_kesinti');
+  });
+
+  it('tek saniyelik CPU baskısı sıçraması sunucu kaynağı sayılmaz; 10 sn süren baskı sayılır', () => {
+    // Üretimde dockerd her ~5 dk'da bir 1 sn'lik iş yapar (PSI %50-70, kanal boşken de): uzun pencerelerin çoğunda görülür
+    const spikes = healthyRows(60, { psi: 5 }).map((r, i) => (i === 20 || i === 50 ? { ...r, psi: 72 } : r));
+    const s = summary(spikes);
+    expect(s.psiMax).toBe(72);
+    expect(s.psiSustained).toBeLessThan(20);
+    const d = diagnose(buildUsers(incidentEntries()), s);
+    expect(d.cause).not.toBe('sunucu_kaynak');
+    expect(d.evidence.join('\n')).toContain('CPU baskısı kısa sıçrama: en yüksek %72');
+    // 12 sn boyunca %60: süren baskı
+    const held = healthyRows(60, { psi: 5 }).map((r, i) => (i >= 30 && i < 42 ? { ...r, psi: 60 } : r));
+    const h = summary(held);
+    expect(h.psiSustained).toBe(60);
+    const dh = diagnose(buildUsers(incidentEntries()), h);
+    expect(dh).toMatchObject({ cause: 'sunucu_kaynak', segment: 'sunucu' });
+    expect(dh.summary).toContain('CPU baskısı sürdü: 10 sn ortalaması %60');
+    // Eski kayıt (alan yok): psiMax tek başına neden sayılmaz
+    const old = { ...s, psiMax: 80 };
+    delete old.psiSustained;
+    const dOld = diagnose(buildUsers(incidentEntries()), old);
+    expect(dOld.cause).not.toBe('sunucu_kaynak');
+    expect(dOld.evidence.join('\n')).toContain('sürüp sürmediği bilinmiyor');
+  });
+
+  it('psiSustainedOf: kayan 10 sn ortalaması, süreyle ağırlıklı; 5 sn kapsamayan pencerede null', () => {
+    const at = (sec: number, psi: number | null): SecondRow => ({ ...healthyRows(1)[0]!, t: T0 + sec * 1000, psi });
+    expect(psiSustainedOf([])).toBeNull();
+    expect(psiSustainedOf([at(0, 90), at(1, 90), at(2, 90), at(3, 90)])).toBeNull();
+    expect(psiSustainedOf(Array.from({ length: 20 }, (_, i) => at(i, i < 10 ? 10 : 50)))).toBe(50);
+    // İşlemci boğulup ölçüm her 3 sn'de bir gelirse de baskı görünür (her satır kendi 3 sn'sinin ortalaması)
+    expect(psiSustainedOf(Array.from({ length: 20 }, (_, i) => at(i * 3, 80)))).toBe(80);
+    // Süreyle ağırlık: 0-4. sn → (4×10 + 90) / 5 = 26; 8. sn'deki 4 sn'lik gecikmiş satır (10) ortalamayı düşürür → 18,9
+    expect(psiSustainedOf([at(0, 10), at(1, 10), at(2, 10), at(3, 10), at(4, 90), at(8, 10)])).toBe(26);
+    // Pencere (t - 10 sn, t]: tam 10 sn önceki satır dışarıda kalır
+    expect(psiSustainedOf(Array.from({ length: 11 }, (_, i) => at(i, i === 0 ? 0 : 60)))).toBe(60);
+    // Ölçülemeyen saniyeler sayılmaz
+    expect(psiSustainedOf(Array.from({ length: 12 }, (_, i) => at(i, i % 2 === 0 ? 60 : null)))).toBe(60);
   });
 
   it('yalnızca yayıncıda giden kayıp, izleyicilerde gelen kayıp: yayıncının yükleme hattı (ikinci yayıncı da olabilir)', () => {
