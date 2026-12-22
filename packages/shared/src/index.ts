@@ -1132,6 +1132,23 @@ export const INLINE_VIDEO_TYPES: readonly string[] = ['video/mp4', 'video/webm',
 
 export const isVideoAttachment = (a: Pick<Attachment, 'contentType'>): boolean =>
   INLINE_VIDEO_TYPES.includes(a.contentType);
+/**
+ * Mesajın içinde oynatıcıyla çalınan ses türleri. Bunlar yükleyenin bildirdiği türdür (sunucu içerikten
+ * doğrulamaz); sunucu bu türleri olduğu gibi etiketler (fileInfo.ts PASSIVE_TYPES), çalınamayan dosyada
+ * istemci indirme kartına döner.
+ */
+export const INLINE_AUDIO_TYPES: readonly string[] = [
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/ogg',
+  'audio/wav',
+  'audio/webm',
+  'audio/aac',
+  'audio/flac',
+];
+
+export const isAudioAttachment = (a: Pick<Attachment, 'contentType'>): boolean =>
+  INLINE_AUDIO_TYPES.includes(a.contentType);
 /** Yüklenen profil fotoğrafının en büyük boyutu (PNG, JPEG, WebP ya da GIF; sunucu küçültür) */
 export const AVATAR_MAX_BYTES = 8 * 1024 * 1024;
 /** Yüklenen giriş sesinin en büyük boyutu (MP3, WAV, OGG, M4A, WebM, AAC, FLAC; sunucu kırpar ve MP3'e çevirir) */

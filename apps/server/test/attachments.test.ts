@@ -5,13 +5,13 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import WebSocket from 'ws';
-import type { Attachment, GatewayServerMessage, Message, ReadyPayload } from '@diskort/shared';
+import { INLINE_AUDIO_TYPES, type Attachment, type GatewayServerMessage, type Message, type ReadyPayload } from '@diskort/shared';
 import { buildApp } from '../src/app.js';
 import { PENDING_TTL_MS } from '../src/attachments.js';
 import { loadConfig } from '../src/config.js';
 import type { AppContext } from '../src/context.js';
 import { joinGuild } from './helpers.js';
-import { sanitizeFileName } from '../src/fileInfo.js';
+import { sanitizeFileName, servedType } from '../src/fileInfo.js';
 
 // Testlerde sınır 1 MB
 const config = loadConfig({ NODE_ENV: 'test', DATA_DIR: '.', ATTACHMENT_MAX_MB: '1' });
@@ -283,6 +283,10 @@ describe('dosya yükleme', () => {
     expect(Array.from(long)).toHaveLength(100);
     expect(long.endsWith('ç.jpeg')).toBe(true);
     expect(sanitizeFileName('çok   boşluklu\tad.txt')).toBe('çok boşluklu ad.txt');
+  });
+
+  it('istemcinin mesajda çaldığı ses türleri olduğu gibi sunulur (octet-stream olsa oynatıcı açamaz)', () => {
+    for (const type of INLINE_AUDIO_TYPES) expect(servedType(type, false)).toBe(type);
   });
 });
 

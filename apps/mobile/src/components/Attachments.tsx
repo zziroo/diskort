@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Image, Linking, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { isImageAttachment, isVideoAttachment, type Attachment } from '@diskort/shared';
+import { isAudioAttachment, isImageAttachment, isVideoAttachment, type Attachment } from '@diskort/shared';
 import { attachmentUrl, discardMessage, formatBytes, type LocalMessage } from '@diskort/client-core';
 import { canSaveToGallery, openAttachment, saveToGallery } from '../attachments';
+import { canPlayAudioFiles } from '../sounds';
 import { colors, createStyles } from '../theme';
+import { AudioAttachment } from './AudioAttachment';
 import { Toast } from './Toast';
 import { VideoAttachment } from './VideoAttachment';
 import { useViewerGestures } from './viewerGestures';
@@ -34,7 +36,7 @@ function fit(a: Attachment, maxWidth: number): { width: number; height: number }
   return { width: Math.max(1, Math.round(a.width * scale)), height: Math.max(1, Math.round(a.height * scale)) };
 }
 
-/** Onaylanmış mesajın dosyaları: resimler (dokununca tam ekran) ve videolar satır içinde, diğerleri kart. */
+/** Onaylanmış mesajın dosyaları: resimler (dokununca tam ekran) ve videolar satır içinde, sesler oynatıcı kartında, diğerleri kart. */
 export function AttachmentList({ attachments }: { attachments: Attachment[] }) {
   const { width } = useWindowDimensions();
   const [viewing, setViewing] = useState<Attachment | null>(null);
@@ -49,25 +51,40 @@ export function AttachmentList({ attachments }: { attachments: Attachment[] }) {
           </Pressable>
         ) : isVideoAttachment(a) ? (
           <VideoAttachment key={a.id} attachment={a} maxWidth={maxWidth} />
+        ) : isAudioAttachment(a) && canPlayAudioFiles() ? (
+          <AudioItem key={a.id} attachment={a} maxWidth={maxWidth} />
         ) : (
-          <Pressable
-            key={a.id}
-            onPress={() => void openAttachment(a)}
-            style={({ pressed }) => [styles.card, { maxWidth }, pressed && { opacity: 0.7 }]}
-          >
-            <Ionicons name={fileIcon(a.contentType)} size={30} color={colors.link} />
-            <View style={styles.cardBody}>
-              <Text style={styles.cardName} numberOfLines={1}>
-                {a.name}
-              </Text>
-              <Text style={styles.cardSize}>{formatBytes(a.size)}</Text>
-            </View>
-            <Ionicons name="download-outline" size={22} color={colors.muted} />
-          </Pressable>
+          <FileCard key={a.id} attachment={a} maxWidth={maxWidth} />
         ),
       )}
       {viewing && <ImageViewer attachment={viewing} onClose={() => setViewing(null)} />}
     </View>
+  );
+}
+
+/** Ses dosyası: oynatıcı kartı; çalınamazsa indirme kartına döner */
+function AudioItem({ attachment, maxWidth }: { attachment: Attachment; maxWidth: number }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <FileCard attachment={attachment} maxWidth={maxWidth} />;
+  return <AudioAttachment attachment={attachment} maxWidth={maxWidth} onFail={() => setFailed(true)} />;
+}
+
+/** İndirilebilir dosya kartı: dokununca indirip telefonda açar */
+function FileCard({ attachment, maxWidth }: { attachment: Attachment; maxWidth: number }) {
+  return (
+    <Pressable
+      onPress={() => void openAttachment(attachment)}
+      style={({ pressed }) => [styles.card, { maxWidth }, pressed && { opacity: 0.7 }]}
+    >
+      <Ionicons name={fileIcon(attachment.contentType)} size={30} color={colors.link} />
+      <View style={styles.cardBody}>
+        <Text style={styles.cardName} numberOfLines={1}>
+          {attachment.name}
+        </Text>
+        <Text style={styles.cardSize}>{formatBytes(attachment.size)}</Text>
+      </View>
+      <Ionicons name="download-outline" size={22} color={colors.muted} />
+    </Pressable>
   );
 }
 

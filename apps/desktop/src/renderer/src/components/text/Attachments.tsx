@@ -1,9 +1,10 @@
 import { Download, File, FileArchive, FileAudio, FileImage, FileText, FileVideo, X } from 'lucide-react';
-import { isImageAttachment, isVideoAttachment, type Attachment } from '@diskort/shared';
+import { isAudioAttachment, isImageAttachment, isVideoAttachment, type Attachment } from '@diskort/shared';
 import { attachmentUrl, discardMessage, formatBytes, type LocalMessage } from '@diskort/client-core';
 import { downloadAttachment } from '../../features/messages/files';
 import { cn } from '../../lib/utils';
 import { useUi } from '../../stores/ui';
+import { AudioAttachment } from './AudioAttachment';
 import { VideoAttachment } from './VideoAttachment';
 
 /** Mesajın içindeki resimlerin (ve video/GIF'lerin) sığdırıldığı en büyük kutu */
@@ -30,12 +31,13 @@ function fit(width: number | null, height: number | null): { width: number; heig
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
-/** Onaylanmış mesajın dosyaları: resimler ve videolar satır içinde, diğerleri indirme kartı olarak. */
+/** Onaylanmış mesajın dosyaları: resimler ve videolar satır içinde, sesler oynatıcı kartında, diğerleri indirme kartı olarak. */
 export function AttachmentList({ attachments }: { attachments: Attachment[] }) {
   const openModal = useUi((s) => s.openModal);
   const images = attachments.filter(isImageAttachment);
   const videos = attachments.filter(isVideoAttachment);
-  const files = attachments.filter((a) => !isImageAttachment(a) && !isVideoAttachment(a));
+  const audios = attachments.filter(isAudioAttachment);
+  const files = attachments.filter((a) => !isImageAttachment(a) && !isVideoAttachment(a) && !isAudioAttachment(a));
   return (
     <div className="mt-1 flex flex-col gap-1.5">
       {images.length > 0 && (
@@ -66,6 +68,9 @@ export function AttachmentList({ attachments }: { attachments: Attachment[] }) {
       {videos.map((a) => (
         <VideoAttachment key={a.id} attachment={a} />
       ))}
+      {audios.map((a) => (
+        <AudioAttachment key={a.id} attachment={a} />
+      ))}
       {files.map((a) => (
         <FileCard key={a.id} attachment={a} />
       ))}
@@ -73,7 +78,7 @@ export function AttachmentList({ attachments }: { attachments: Attachment[] }) {
   );
 }
 
-/** İndirilebilir dosya kartı (tarayıcının açamadığı videolar da böyle gösterilir) */
+/** İndirilebilir dosya kartı (tarayıcının açamadığı video ve sesler de böyle gösterilir) */
 export function FileCard({ attachment }: { attachment: Attachment }) {
   return (
     <div

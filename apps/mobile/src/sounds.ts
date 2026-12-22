@@ -439,6 +439,53 @@ export function soundsAvailable(): boolean {
   return audio !== null;
 }
 
+/** Mesajdaki ses dosyaları çalınabilir mi (yerel modül var) */
+export const canPlayAudioFiles = (): boolean => audio !== null;
+
+/** Aynı anda tek ses dosyası çalar: yenisi başlayınca öncekini duraklatır */
+let attachmentPlaying: ExpoAudio.AudioPlayer | null = null;
+
+/**
+ * Mesajdaki ses dosyası için oynatıcı (yerel modül yoksa null). Ses kipi burada da değiştirilmez (bkz. dosyanın
+ * başı): görüşme sürerken çalınca görüşmeyle karışır. Oynatıcıyı çağıran `release` ile bırakır.
+ */
+export function createAttachmentPlayer(url: string): ExpoAudio.AudioPlayer | null {
+  if (!audio) return null;
+  try {
+    return audio.createAudioPlayer({ uri: url }, { keepAudioSessionActive: Platform.OS === 'ios', updateInterval: 250 });
+  } catch {
+    return null;
+  }
+}
+
+/** Ses dosyasını çalar; çalan başka bir ses dosyası varsa duraklatılır */
+export function playAttachmentPlayer(p: ExpoAudio.AudioPlayer): void {
+  if (attachmentPlaying && attachmentPlaying !== p) {
+    try {
+      attachmentPlaying.pause();
+    } catch {
+      // bırakılmış oynatıcı: önemli değil
+    }
+  }
+  attachmentPlaying = p;
+  p.play();
+}
+
+/** Ses dosyası oynatıcısını durdurup bırakır (mesaj ekrandan kalkınca) */
+export function releaseAttachmentPlayer(p: ExpoAudio.AudioPlayer): void {
+  if (attachmentPlaying === p) attachmentPlaying = null;
+  try {
+    p.pause();
+  } catch {
+    // önemli değil
+  }
+  try {
+    p.remove();
+  } catch {
+    // önemli değil
+  }
+}
+
 /** Açılışta bir kez (sesli sohbete girilmeden önce) çağrılır; bkz. dosyanın başı */
 export function setupSounds(): void {
   if (audio || requireOptionalNativeModule('ExpoAudio') === null) return;

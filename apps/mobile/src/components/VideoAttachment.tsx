@@ -15,7 +15,7 @@ import { expoVideo, openVideoExternally } from '../video';
 const MAX_HEIGHT = 320;
 
 /** 75 → "1:15", 3725 → "1:02:05" */
-function formatDuration(seconds: number): string {
+export function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
